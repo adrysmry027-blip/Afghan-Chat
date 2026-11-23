@@ -83,8 +83,34 @@ export default function App() {
           const params = new URLSearchParams(callback.hash.slice(1));
           const message = params.get("error_description") || params.get("error");
           if (message) throw new Error(message);
+
+          // Native deep links can return Supabase recovery tokens in the URL fragment.
+          // Restore that session explicitly before allowing the user to set a new password.
+          const accessToken = params.get("access_token");
+          const refreshToken = params.get("refresh_token");
+          const flowType = params.get("type");
+          if (accessToken && refreshToken) {
+            const { error: sessionError } = await supabase.auth.setSession({
+              access_token: accessToken,
+              refresh_token: refreshToken
+            });
+            if (sessionError) throw sessionError;
+
+            if (flowType === "recovery") {
+              const { data: userData, error: userError } = await supabase.auth.getUser(accessToken);
+              if (userError) throw userError;
+              if (!disposed) {
+                setEmailAddress(userData.user?.email || "");
+                setEmailPassword("");
+                setEmailMode("signin");
+                setEmailStep("new-password");
+                setPage("email-login");
+                setNotice("رمز تازهٔ افغان چت را تعیین کن.");
+              }
+            }
+          }
         }
-        if (!disposed) setNotice("");
+        if (!disposed && !callback.hash.includes("type=recovery")) setNotice("");
       } catch (error) {
         if (!disposed) setNotice("تکمیل ورود انجام نشد: " + (error?.message || "خطای ناشناخته"));
       } finally {
